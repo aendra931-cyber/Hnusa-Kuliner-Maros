@@ -1,1 +1,18 @@
-{"background_color":"#121212", TT"description":"Temukan kuliner dan UMKM Maros, lalu pesan langsung lewat WhatsApp.","display":"standalone","icons":[{"purpose":"any","sizes":"192x192","src":"icon-192.png","type":"image/png"},{"purpose":"any","sizes":"512x512","src":"icon-512.png","type":"image/png"},{"purpose":"maskable","sizes":"512x512","src":"icon-maskable-512.png","type":"image/png"}],"id":"./","lang":"id","name":"HNUSA Kuliner Maros","orientation":"portrait","scope":"./","short_name":"HNUSA Kuliner","start_url":"./index.html","theme_color":"#ee4f2f"}
+{
+  "name": "HNUSA Kuliner Maros",
+  "short_name": "HNUSA Kuliner",
+  "description": "Temukan kuliner dan UMKM Maros, lalu pesan langsung lewat WhatsApp.",
+  "id": "./",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#121212",
+  "theme_color": "#ee4f2f",
+  "lang": "id",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
