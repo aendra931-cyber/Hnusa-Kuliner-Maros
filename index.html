@@ -177,6 +177,15 @@
   .cat { width:76px; }
   .menu-add { width:44px; height:44px; flex-basis:44px; line-height:44px; font-size:26px; transition:transform .15s; }
   .menu-add:active { transform:scale(.88); }
+  .qty { display:flex; align-items:center; gap:6px; flex:none; }
+  .qty-btn { width:36px; height:36px; border-radius:50%; border:1.5px solid var(--brand); background:#fff; color:var(--brand); font-size:20px; line-height:1; cursor:pointer; padding:0; display:flex; align-items:center; justify-content:center; }
+  .qty-btn[data-menu-add] { background:var(--brand); color:#fff; }
+  .qty-btn:active { transform:scale(.88); }
+  .qty-n { min-width:22px; text-align:center; font-weight:700; }
+  .order-summary { position:sticky; bottom:0; background:var(--card); border-top:1px solid var(--line); margin:14px -16px 0; padding:12px 16px; display:flex; justify-content:space-between; align-items:center; gap:10px; box-shadow:0 -6px 16px rgba(0,0,0,.06); }
+  .os-label { font-size:12px; color:var(--muted); }
+  .os-val { font-weight:700; font-size:15px; }
+  .os-clear { background:none; border:none; color:var(--brand); font-size:13px; font-weight:600; cursor:pointer; padding:6px; }
   .menu-item { transition:background .2s, transform .2s; }
   .menu-item:active { background:var(--soft); }
   .badge-hot { animation:pulseHot 1.6s ease-in-out infinite; }
@@ -767,11 +776,18 @@
   function menuHtml(p) {
     const menu = getMenu(p);
     if (!menu.length) return "";
+    return `<div class="menu-title">Menu</div>${menuListHtml(p)}<div id="orderSummary">${summaryHtml(p)}</div>`;
+  }
+  // Daftar menu: tombol + saja jika belum dipilih, lalu berubah jadi − jumlah + setelah dipilih
+  function menuListHtml(p) {
+    const menu = getMenu(p);
     const top = topSold(menu);
+    const c = cart[p.id] || {};
     return `
-      <div class="menu-title">Menu</div>
-      <div class="menu-list">
-        ${menu.map(m => `
+      <div class="menu-list" id="sheetMenu">
+        ${menu.map(m => {
+          const q = c[m.id] || 0;
+          return `
           <div class="menu-item">
             <div class="menu-img">
               ${m.foto ? `<img src="${m.foto}" alt="">` : `<span>${m.kategori === "Minuman" ? "🥤" : "🍽️"}</span>`}
@@ -781,9 +797,41 @@
               <div class="menu-name">${esc(m.nama)}</div>
               <div class="menu-meta">${esc(m.kategori)}${m.harga ? " · " + rupiah(m.harga) : ""}${m.terjual ? " · " + m.terjual + " kali dipesan" : ""}</div>
             </div>
-            <button class="menu-add" data-menu-add="${m.id}" aria-label="Tambah ${esc(m.nama)}">+</button>
-          </div>`).join("")}
+            ${q > 0
+              ? `<div class="qty">
+                   <button class="qty-btn" data-menu-minus="${m.id}" aria-label="Kurangi ${esc(m.nama)}">−</button>
+                   <span class="qty-n">${q}</span>
+                   <button class="qty-btn" data-menu-add="${m.id}" aria-label="Tambah ${esc(m.nama)}">+</button>
+                 </div>`
+              : `<button class="menu-add" data-menu-add="${m.id}" aria-label="Tambah ${esc(m.nama)}">+</button>`}
+          </div>`;}).join("")}
       </div>`;
+  }
+  // Ringkasan seperti Shopee Food: jumlah item dan total, tanpa tombol checkout
+  function summaryHtml(p) {
+    const n = orderCount(p);
+    if (!n) return "";
+    const c = cart[p.id] || {};
+    const total = getMenu(p).reduce((a, m) => a + (m.harga || 0) * (c[m.id] || 0), 0);
+    return `
+      <div class="order-summary">
+        <div>
+          <div class="os-label">Jumlah pesanan</div>
+          <div class="os-val">${n} item</div>
+        </div>
+        <div style="text-align:right">
+          <div class="os-label">Total</div>
+          <div class="os-val">${total ? rupiah(total) : "-"}</div>
+        </div>
+        <button class="os-clear" data-menu-clear="${p.id}">Kosongkan</button>
+      </div>`;
+  }
+  // Perbarui daftar menu dan ringkasan tanpa membuka ulang sheet (posisi scroll tetap)
+  function refreshOrderUI(p) {
+    const box = document.getElementById("sheetMenu");
+    if (box) box.outerHTML = menuListHtml(p);
+    const sum = document.getElementById("orderSummary");
+    if (sum) sum.innerHTML = summaryHtml(p);
   }
   // Tombol + menambah pesanan dan mencatat jumlah terjual menu tersebut
   function addMenuToOrder(p, menuId) {
@@ -800,10 +848,22 @@
     cart[p.id] = cart[p.id] || {};
     cart[p.id][menuId] = (cart[p.id][menuId] || 0) + 1;
     lastCartId = p.id;
+    refreshOrderUI(p);
     renderCartBar();
-    renderGrid();
-    openSheet(p.id);
-    toast(`${m.nama} ditambahkan ke pesanan`);
+  }
+  // Tombol − mengurangi jumlah; saat jumlah habis, menu kembali ke tombol +
+  function removeMenuFromOrder(p, menuId) {
+    const c = cart[p.id];
+    if (!c || !c[menuId]) return;
+    c[menuId] -= 1;
+    if (c[menuId] <= 0) delete c[menuId];
+    refreshOrderUI(p);
+    renderCartBar();
+  }
+  function clearOrder(p) {
+    delete cart[p.id];
+    refreshOrderUI(p);
+    renderCartBar();
   }
   function orderMessage(p) {
     const c = cart[p.id] || {};
@@ -820,7 +880,7 @@
     const p = lastCartId != null ? usaha.find(x => x.id === lastCartId) : null;
     const c = p ? (cart[p.id] || {}) : {};
     const n = Object.values(c).reduce((a, b) => a + b, 0);
-    if (!p || n === 0) { bar.classList.add("hidden"); return; }
+    if (!p || n === 0 || !document.getElementById("sheetBg").classList.contains("hidden")) { bar.classList.add("hidden"); return; }
     const total = getMenu(p).reduce((a, m) => a + (m.harga || 0) * (c[m.id] || 0), 0);
     document.getElementById("cartBarText").innerHTML =
       `<span>🛒 ${n} item · ${esc(p.nama)}</span><span>${total ? rupiah(total) + " ›" : "Lihat ›"}</span>`;
@@ -840,20 +900,22 @@
   }, 4000);
 
   // ---------- Detail (bottom sheet) ----------
-  // Pesan ke kurir: hanya pesanan, total, data pengiriman, dan WA pelanggan (nomor penjual tidak dikirim)
+  // Pesan ke kurir: pesanan, nama, alamat/lokasi, dan WA pelanggan (nomor penjual tidak dikirim)
   function courierMessage(p, d) {
     const c = cart[p.id] || {};
     const menu = getMenu(p).filter(m => c[m.id]);
     const lines = menu.map(m => `- ${c[m.id]}x ${m.nama}${m.harga ? " (" + rupiah(m.harga * c[m.id]) + ")" : ""}`);
-    const total = menu.reduce((a, m) => a + (m.harga || 0) * c[m.id], 0);
+    const subtotal = menu.reduce((a, m) => a + (m.harga || 0) * c[m.id], 0);
     return `Saya ingin memesan ${p.nama} dari HNusa Kuliner:\n${lines.join("\n")}` +
-      (total ? `\nTotal: ${rupiah(total)}` : "") +
+      (subtotal ? `\nSubtotal: ${rupiah(subtotal)}` : "") +
+      `\nOngkir: akan ditentukan kurir` +
+      `\nNama: ${d.nama}` +
       (d.alamat ? `\nAlamat: ${d.alamat}` : "") +
       (d.loc ? `\nShare lokasi: ${d.loc}` : "") +
       `\nWA pelanggan: ${d.wa}`;
   }
 
-  // Form data pengiriman (wajib: alamat atau share lokasi, dan nomor WA pelanggan)
+  // Form data pengiriman (nama, alamat/lokasi, WA)
   let courierCtx = null;
   function openCourierForm(p) {
     if (orderCount(p) === 0) { toast("Pilih menu dulu sebelum memesan kurir."); return; }
@@ -864,47 +926,62 @@
     f.innerHTML = `
       <div class="courier-form" style="margin-top:14px">
         <h3 style="margin:0 0 8px">Data pengiriman</h3>
-        <label>Alamat lengkap</label>
+        <label>Nama pemesan *</label>
+        <input id="cNama" placeholder="Nama Anda">
+        <label style="margin-top:8px">Alamat lengkap</label>
         <textarea id="cAlamat" rows="2" style="width:100%" placeholder="Nama jalan, nomor rumah, patokan"></textarea>
         <div class="row"><button type="button" class="btn secondary small" data-loc>📍 Share lokasi saya</button></div>
         <div class="msg" id="cLocMsg"></div>
         <label>Nomor WhatsApp Anda *</label>
         <input id="cWa" inputmode="numeric" placeholder="081234567890">
+        <p class="muted" style="white-space:normal;margin:8px 0">🛵 Ongkir akan ditentukan oleh kurir dan dikonfirmasi lewat WhatsApp.</p>
         <div class="row"><button type="button" class="btn" data-courier-send="${p.id}">🛵 Kirim pesanan ke kurir</button></div>
         <div class="msg" id="cMsg"></div>
       </div>`;
     f.scrollIntoView({ behavior: "smooth", block: "end" });
   }
+  // Ambil posisi pelanggan dari GPS (untuk share lokasi dan hitung jarak)
+  function fetchBuyerPos(onOk, onErr) {
+    if (!navigator.geolocation) return onErr("Perangkat ini tidak mendukung lokasi. Isi alamat lengkap.");
+    navigator.geolocation.getCurrentPosition(
+      pos => {
+        const lat = pos.coords.latitude, lng = pos.coords.longitude;
+        courierCtx.coords = { lat, lng };
+        courierCtx.loc = `https://maps.google.com/?q=${lat.toFixed(6)},${lng.toFixed(6)}`;
+        onOk();
+      },
+      () => onErr("Lokasi tidak bisa diakses. Aktifkan GPS dan izinkan lokasi di browser."),
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  }
   function locateForCourier() {
     const msg = document.getElementById("cLocMsg");
     if (!courierCtx) return;
-    if (!navigator.geolocation) { msg.textContent = "Perangkat ini tidak mendukung lokasi. Isi alamat lengkap."; return; }
+    msg.style.color = "";
     msg.textContent = "Mencari lokasi Anda...";
-    navigator.geolocation.getCurrentPosition(
-      pos => {
-        courierCtx.loc = `https://maps.google.com/?q=${pos.coords.latitude.toFixed(6)},${pos.coords.longitude.toFixed(6)}`;
-        msg.textContent = "Lokasi berhasil dibagikan.";
-        msg.style.color = "var(--brand)";
-      },
-      () => { msg.textContent = "Lokasi tidak bisa diakses. Isi alamat lengkap."; msg.style.color = "var(--danger)"; },
-      { enableHighAccuracy: true, timeout: 10000 }
-    );
+    fetchBuyerPos(() => {
+      msg.textContent = "Lokasi berhasil dibagikan.";
+      msg.style.color = "var(--brand)";
+    }, err => { msg.textContent = err; msg.style.color = "var(--danger)"; });
   }
   function sendCourier() {
     const msg = document.getElementById("cMsg");
     if (!courierCtx) return;
     const p = usaha.find(x => x.id === courierCtx.id);
     if (!p) return;
+    const nama = document.getElementById("cNama").value.trim();
     const alamat = document.getElementById("cAlamat").value.trim();
     const wa = normalizeWa(document.getElementById("cWa").value);
     const fail = t => { msg.textContent = t; msg.style.color = "var(--danger)"; };
+    if (!nama) return fail("Isi nama pemesan.");
     if (!alamat && !courierCtx.loc) return fail("Isi alamat lengkap atau share lokasi Anda.");
     if (wa.length < 10 || !wa.startsWith("62")) return fail("Isi nomor WhatsApp Anda yang aktif (contoh 081234567890).");
-    const text = courierMessage(p, { alamat, loc: courierCtx.loc, wa });
+    const text = courierMessage(p, { nama, alamat, loc: courierCtx.loc, wa });
     window.open(`https://wa.me/${COURIER_WA}?text=${encodeURIComponent(text)}`, "_blank", "noopener");
     msg.style.color = "var(--brand)";
     msg.textContent = "Pesan siap dikirim ke kurir.";
   }
+
   function openSheet(id) {
     sheetId = id;
     const p = usaha.find(x => x.id === id);
@@ -932,11 +1009,13 @@
         </div>
       </div>`;
     document.getElementById("sheetBg").classList.remove("hidden");
+    document.getElementById("cartBar").classList.add("hidden");
     document.body.style.overflow = "hidden";
   }
   function closeSheet() {
     document.getElementById("sheetBg").classList.add("hidden");
     document.body.style.overflow = "";
+    renderCartBar();
   }
   document.getElementById("sheetBg").onclick = e => { if (e.target.id === "sheetBg") closeSheet(); };
   document.getElementById("sheet").onclick = e => {
@@ -945,6 +1024,18 @@
     if (add) {
       const p = usaha.find(x => x.id === sheetId);
       if (p) addMenuToOrder(p, Number(add.dataset.menuAdd));
+      return;
+    }
+    const minus = e.target.closest("[data-menu-minus]");
+    if (minus) {
+      const p = usaha.find(x => x.id === sheetId);
+      if (p) removeMenuFromOrder(p, Number(minus.dataset.menuMinus));
+      return;
+    }
+    const clr = e.target.closest("[data-menu-clear]");
+    if (clr) {
+      const p = usaha.find(x => x.id === Number(clr.dataset.menuClear));
+      if (p) clearOrder(p);
       return;
     }
     const ord = e.target.closest("[data-order]");
